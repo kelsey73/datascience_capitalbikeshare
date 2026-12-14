@@ -1,0 +1,135 @@
+---
+title: "Who Does Capital Bikeshare Reach?"
+subtitle: "Where DC’s stations and bike lanes are today, and where new stations will go in 2027"
+author:
+  - Itzu Lin
+  - Rui Dong
+  - Wenjie Deng
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+    theme: cosmo
+    number-sections: true
+editor: visual
+---
+
+Data Science for Public Policy (PPOL 6803), Georgetown University, December 2026
+
+# The Story: Why This Research
+
+Washington, DC has spent more than ten years adding Capital Bikeshare (CaBi) stations and bike lanes, and people use the system a lot. In October 2026 alone, riders took 677,607 trips, and 72% of them were on e-bikes. But a busy system is not the same as a system that serves everyone. A station only helps the people who live or work near it, and a bike lane only helps the people whose streets it runs on.
+
+So we ask a simple question: who does Capital Bikeshare reach? We answer it in two parts. First, we look at the network as it stands today and check whether lower-income neighborhoods have fewer stations and fewer bike lanes. Second, we look at where the network is growing. If new stations keep going to places that already have many, any gap we find today will only get wider. So we count where new stations went from 2020 to 2026 and forecast how many will go to the most station-dense neighborhoods in 2027.
+
+**Research questions.**
+
+-   **RQ1 (the access gap today).** Do lower-income neighborhoods have fewer Capital Bikeshare stations and fewer bike lanes nearby?
+
+-   **RQ2 (where new stations go).** How many Capital Bikeshare stations will be allocated in 2027 within census tracts that are currently identified as having high station density?
+
+**Why it matters.**
+
+1.  *For DDOT and CaBi planners:* a clear picture, built only from public data, of where stations and lanes are thin, and a rough sense of how many new stations the busiest areas are likely to get next year.
+
+2.  *For fairness:* evidence on whether lower-income neighborhoods are being left behind, and whether new stations are making the gap bigger or not.
+
+3.  *For the method:* we test every model on years it has never seen and give a range, not just one number, so a reader can see how much to trust the forecast.
+
+Throughout, a "neighborhood" is a 2020 Census tract. We use one fixed set of DC boundaries for every year: the Census Bureau's 2020 TIGER/Line file ([tl_2020_11_tract.zip](https://www2.census.gov/geo/tiger/TIGER2020/TRACT/tl_2020_11_tract.zip)). All our results describe patterns. They do not show that income, or anything else, *causes* a tract to get or miss a station.
+
+# Data
+
+All data are public. The table lists each source, what one raw row is, and which question uses it.
+
+| **\#** | **Dataset (source)** | **Period we use** | **Used for** | **One raw row is...** | **What we make from it** |
+|----|----|----|----|----|----|
+| 1 | Capital Bikeshare trip history ([S3 index](https://s3.amazonaws.com/capitalbikeshare-data/index.html)). Files after Nov 2024 are not on S3, so we use the monthly files our team downloaded. | Jan 2019 -- Oct 2026 | RQ2 | One trip | Each station's first and last month with trips, and its location. A station's first month with trips is its opening date. |
+| 2 | Capital Bikeshare station locations, snapshot | Nov 21, 2026 | RQ1 | One station | Active stations per tract (424 stations in total), placed in tracts by their coordinates |
+| 3 | Census TIGER/Line 2020 tracts ([file](https://www2.census.gov/geo/tiger/TIGER2020/TRACT/tl_2020_11_tract.zip)), read with tigris | 2020 boundaries | Both | One tract (206 in DC) | Tract shapes and land area, used for every count and density |
+| 4 | ACS 5-year estimates, Census API via tidycensus ([docs](https://www.census.gov/data/developers/data-sets/acs-5year.html)) | 2019--2023 and 2020--2024 | Both | One tract and one variable | Median household income, population, people per km², % of households with no car, % who bike or take transit to work, % Black residents, median age |
+| 5 | LEHD LODES 8, Workplace Area Characteristics ([release note](https://www.census.gov/programs-surveys/ces/news-and-updates/updates/12182025.html)) | 2022 and 2023 | RQ2 | One census block | Jobs per km² (blocks added up to tracts using the first 11 digits of the ID) |
+| 6 | OpenStreetMap DC extracts from Geofabrik ([download page](https://download.geofabrik.de/north-america/us/district-of-columbia.html)), read in R with sf | Jan 1 of 2024, 2025 and 2026 | Both | One OSM "way" (a piece of street or path) | Bike lane miles in three groups: separated from cars, painted, and shared |
+
+**Bike lanes.** We could not find an official DC bike lane map with past versions. The current DDOT layer does not say when each lane was built. So we use OpenStreetMap, from Geofabrik's saved copies of the DC map on January 1 of each year. OSM tags cannot reliably tell a buffered lane from a plain painted one, so we use three broad groups. Geofabrik's dated copies only go back to January 2024, so for 2020--2023 we reuse the 2024 map. That is one of our limits.
+
+**Matching data to the year.** For RQ2, every input is measured as of January 1 of the year we predict. ACS 2019--2023 is used for years up to 2023 and ACS 2020--2024 after that. LODES 2022 is used for years up to 2022 and LODES 2023 after that. For RQ1 we use the latest data: ACS 2020--2024, lanes from January 1, 2026, and stations from November 21, 2026.
+
+## Unit of analysis
+
+The two questions use different units, because one describes a single moment and the other follows change over time.
+
+-   **RQ1: one row = one tract.** 206 tracts, each counted once. Income is missing for 9 tracts, so the income comparison uses 197 tracts.
+
+-   **RQ2: one row = one tract in one year.** We drop four tracts where almost nobody lives (the National Mall and three tracts with fewer than 100 households), which leaves 202 tracts. With 2020--2026 that gives 1,414 rows, plus 202 rows for 2027 with the answer left blank.
+
+Stations are placed in tracts by their coordinates, not by the region name in the station list, which is not reliable. Tract IDs are kept as 11-character text so leading zeros are not lost.
+
+# Methodology
+
+## RQ1: Do lower-income neighborhoods have fewer stations and bike lanes?
+
+This question uses no model. It is a careful count and comparison.
+
+1.  **Count stations in each tract.** We turn each active station into a point with sf and use st_join to count the points inside each tract. We then divide by the tract's population to get stations per 10,000 residents. Using people, not area, asks how many stations each resident can reach.
+
+2.  **Measure bike lanes.** We clip the January 1, 2026 lane map to tract boundaries and compute lane miles per square mile.
+
+3.  **Group tracts by income.** We split tracts into five income groups (quintiles) using ACS 2020--2024 median household income. We cut at the income distribution's own quintile points, so each group has a clear dollar range. The trade-off is that group sizes are not exactly equal (40, 39, 39, 39 and 40 tracts).
+
+4.  **Compare and map.** We compare both measures across the five groups and map stations per 10,000 residents with geom_sf. We cap the map's color scale at 30, because the National Mall tract (17 residents and 17 stations) would otherwise wash out the rest of the city.
+
+**What we found.** The lowest-income group is last on both measures. Stations peak in the middle: Q3 has 8.97 stations per 10,000 residents, while 27.5% of tracts in the lowest-income group have no station at all. Bike lanes rise with income, from 2.44 lane miles per square mile in the lowest-income group to 9.21 in Q4, and 22.5% of the lowest-income tracts have no lane miles.
+
+## RQ2: How many new stations will high-density tracts get in 2027?
+
+**Step 1: Define the words in the question.**
+
+-   **New station.** A station counts as new in the year it first shows up in the trip records. A station that simply moved down the street is not new: if a new station appears within 150 m of a station that closed, within 6 months, we treat it as a relocation and leave it out. Stations that were already in the data in January 2019 opened at some unknown earlier date, so we start counting in 2020 and use 2019 only for "new stations last year."
+
+-   **High density.** On January 1 of each year, we rank the tracts that have at least one station by stations per km² of land and split them into quartiles, Q1 to Q4. Q4, the top quarter, is "high density." Tracts with no station form their own group.
+
+-   **Why re-rank every year.** If we grouped tracts by today's map, a tract that got many new stations in 2023 would look "high density" because of those very stations. That circular grouping would give Q4 40 new stations instead of 25. Ranking on January 1 avoids this, and it matches the forecast, since on January 1, 2027 we only know the map as it stands that day.
+
+**Step 2: Describe what happened, 2020--2026.** We count new stations per year in each density group. DC added 118 new stations in these years, between 11 and 27 a year. High-density tracts got 25 of them, about 1 in 5, about the same share as each of the other groups. No group wins every year, and in 92% of tract-years no station was added at all.
+
+**Step 3: Build the inputs.** For every tract and year, using only what was known on January 1:
+
+-   existing stations: stations at the start of the year, the density group, distance to the nearest station, and new stations added last year;
+
+-   bike lanes: lane miles per km² for separated, painted and shared lanes;
+
+-   people: population per km², median income, median age, and the shares of households with no car, commuters who bike or take transit, and Black residents (ACS);
+
+-   jobs: jobs per km² (LODES).
+
+**Step 4: Train, test and choose a model.** We compare three models from class in R's tidymodels: linear regression, Lasso, and random forest. We train them on 2020--2024 and test them once on 2025--2026, years they have never seen. For Lasso, the penalty is tuned with 5-fold cross-validation inside the training years. Our rule for choosing, the same as in our textbook, is the lowest test RMSE. Lasso had the lowest (0.325), just ahead of linear regression (0.327) and random forest (0.336), so Lasso is our final model.
+
+**Step 5: Forecast 2027 and give a range.** We refit Lasso on all years, 2020--2026, and predict each tract in 2027. For the 2027 rows, stations open in October 2026 stand in for January 1, 2027. To show how far off the forecast could be, we use cross-validation over time: we pretend it is 2022, train only on earlier years and predict 2022, then do the same for 2023, 2024, 2025 and 2026. The likely range is the 2027 forecast plus the smallest and largest miss from those five tries. We split by year, not at random, so the model never learns from the future.
+
+**What we found.** We expect about 5 new stations (4.5) in high-density tracts in 2027, likely between 1 and 8, out of about 18 across all of DC, likely between 14 and 30. Lasso keeps three inputs: tracts with more protected bike lanes (+) and more stations at the start of the year (+) tend to get more new stations, and tracts with more residents per km² (−) tend to get fewer.
+
+# Technical Hurdles
+
+1.  **Lots of data.** The trip records are large: the 2019--2023 files alone are about 500 MB zipped. We first count trips by station and month, and only then place stations in tracts. The 2024--2026 trips alone (18.3 million) shrink to about 47,000 rows this way.
+
+2.  **No peeking at the answer.** Every RQ2 input is measured on January 1, before any of that year's new stations open. The same idea is behind re-ranking the density groups every year and testing on later years only.
+
+3.  **Stations that move.** A station that moves across the street gets a new ID and looks like a new station. Our 150 m / 6 month rule removes most of these, but it is a rule of thumb.
+
+4.  **A partial year.** Trip data for 2026 stop in October. When 2026 is a training year, we scale its new-station count up to 12 months. When it is a test year, we scale the predictions down to 10 months.
+
+5.  **Small numbers and lots of zeros.** Most tracts get no new station in a given year, and each group gets only about 0 to 9 a year. One busy year can swing the pattern, which is why we report a range.
+
+6.  **Data gaps.** There is no lane history before 2024. Trip files after November 2024 are not on the public CaBi site. ACS numbers are less reliable in small tracts, and missing incomes and ages are filled with the median. We write down every row we drop and every value we fill in.
+
+# Limitations
+
+-   **RQ1 is a snapshot.** Stations are from November 21, 2026 and lanes from January 1, 2026, ten months apart. RQ1 describes the network as it stands. It cannot show change over time.
+
+-   **The forecast is rough.** All three models guessed too high for DC overall in the test years (about 35 new stations against 27 real). The inputs only predict a little better than the average rate. We can estimate roughly how many new stations high-density tracts will get, but not exactly which tracts.
+
+-   **Opening dates come from trips.** A station's opening date is its first month with trips. Stations that existed before 2019 cannot be dated.
+
+-   **Patterns, not causes.** Neither question shows why stations and lanes end up where they are. The inputs describe where stations went, not the reasons planners had.
