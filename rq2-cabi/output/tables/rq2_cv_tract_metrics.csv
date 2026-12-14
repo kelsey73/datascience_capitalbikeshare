@@ -1,0 +1,7 @@
+model,.metric,.estimate
+Lasso,rmse,0.33314293357446606
+Linear regression,rmse,0.33404028937519553
+Random forest,rmse,0.34969412518423554
+Lasso,mae,0.15698472671030853
+Linear regression,mae,0.15629201567213308
+Random forest,mae,0.1559154630725885
