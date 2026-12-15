@@ -1,0 +1,6 @@
+income_quintile,n_tracts,mean_stations_per_10k,mean_stations_per_sqmi,pct_tracts_no_station,mean_lanes_total_per_sqmi,mean_lanes_separated_per_sqmi,mean_lanes_painted_per_sqmi,mean_lanes_shared_per_sqmi,pct_tracts_no_lanes
+Q1 lowest,40,4.18,5.6,27.5,2.44,1.54,0.44,0.46,22.5
+Q2,39,7.37,12.62,17.95,5.2,2.31,1.69,1.19,2.56
+Q3,39,8.97,15.49,10.26,7.72,3.35,2.99,1.39,5.13
+Q4,39,6.3,15.35,15.38,9.21,3.72,3.97,1.52,5.13
+Q5 highest,40,7.0,11.07,10.0,6.72,2.01,3.49,1.22,5.0

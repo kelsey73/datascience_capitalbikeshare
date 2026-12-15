@@ -1,0 +1,17 @@
+MODEL 1: stations_per_10k ~ income_10k + log_pop_density
+n = 197, R2 = 0.027
+           const  coef   23.3715  HC3 SE 11.1078  t    2.10  p 0.0354
+      income_10k  coef    0.0946  HC3 SE  0.1000  t    0.95  p 0.3441
+ log_pop_density  coef   -1.8420  HC3 SE  1.0788  t   -1.71  p 0.0877
+
+MODEL 2: lanes_total_per_sqmi ~ income_10k + log_pop_density
+n = 197, R2 = 0.335
+           const  coef  -33.7486  HC3 SE  4.4709  t   -7.55  p 0.0000
+      income_10k  coef    0.2671  HC3 SE  0.0559  t    4.78  p 0.0000
+ log_pop_density  coef    3.8023  HC3 SE  0.4549  t    8.36  p 0.0000
+
+MODEL 3: lanes_separated_per_sqmi ~ income_10k + log_pop_density
+n = 197, R2 = 0.060
+           const  coef   -7.3421  HC3 SE  3.0627  t   -2.40  p 0.0165
+      income_10k  coef    0.0284  HC3 SE  0.0312  t    0.91  p 0.3625
+ log_pop_density  coef    0.9914  HC3 SE  0.3172  t    3.13  p 0.0018

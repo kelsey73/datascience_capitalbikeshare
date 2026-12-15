@@ -1,0 +1,182 @@
+---
+title: "Who Does Capital Bikeshare Reach?"
+subtitle: "Research Question 1: Do lower-income neighborhoods have fewer Capital Bikeshare stations and fewer bike lanes nearby?"
+author:
+  - Itzu Lin
+  - Rui Dong
+  - Wenjie Deng
+date: 2026-12-15
+description: "PPOL 6803 Data Science for Public Policy, Georgetown University — final project"
+format:
+  html:
+    theme: cosmo
+    toc: true
+    code-fold: true
+    code-summary: "Show code"
+    fig-align: center
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(knitr)
+
+tracts_tbl <- read_csv(
+  "output/rq1_tract_table_full_2026-12-03.csv",
+  col_types = cols(GEOID = col_character())
+)
+quint <- read_csv("output/rq1_quintile_summary_full_2026-12-03.csv")
+```
+
+## The question
+
+Capital Bikeshare is a public service, and a lot of public money builds the bike lanes around it. RQ1 asks whether that supply reaches every neighborhood in Washington, DC equally, or whether **lower-income neighborhoods have fewer stations and fewer bike lanes nearby**.
+
+**Short answer:** yes. The lowest-income fifth of DC tracts comes last on both measures. Station access peaks in middle-income tracts. Bike-lane density keeps rising with income through the fourth quintile.
+
+## Data
+
+Each row of the analysis table is one **2020 census tract** in DC (n = 206). Four sources are joined on the tract GEOID.
+
+| Source | What we use | Snapshot |
+|---|---|---|
+| Capital Bikeshare Locations, DC Open Data (DCGIS) | Station coordinates, dock capacity, active flag (877 stations system-wide) | Nov 21, 2026 |
+| OpenStreetMap DC bike lanes | 3,761 lane segments grouped as separated / painted / shared | Jan 1, 2026 |
+| ACS 5-year estimates 2020–2024 (tidycensus) | Median household income (B19013_001), total population (B01003_001) | 2020–2024 |
+| Census TIGER 2020 tract boundaries (tigris) | Tract polygons and land area (ALAND) | 2020 |
+
+## Method
+
+1. **Tracts as polygons.** All layers are projected to UTM zone 18N (EPSG:26918), so lengths and areas are in metres.
+2. **Stations as points.** Each active station is joined to the tract it falls inside (`st_join`). That gives **424 active stations** inside DC tracts. The count goes by location, not by the operator's region label, which marks only 402 stations as "Washington, DC".
+3. **Lanes as lines.** Lane segments are clipped to tract boundaries (`st_intersection`) and summed in miles. Fragments shorter than 1 m are dropped, because they are clip noise where a lane runs along a tract boundary.
+4. **Rates.** Stations per 10,000 residents, stations per square mile, and lane miles per square mile.
+5. **Income quintiles.** Tracts are cut at the quintile points of median household income. Nine tracts have no published median income, so income analyses use **n = 197**, in groups of 40 / 39 / 39 / 39 / 40.
+
+## Results
+
+### Supply by income quintile
+
+```{r}
+#| label: tbl-quintiles
+#| tbl-cap: "Mean of tract-level measures, by income quintile (n = 197 tracts)"
+quint |>
+  transmute(
+    `Income quintile` = income_quintile,
+    Tracts = n_tracts,
+    `Stations / 10k residents` = mean_stations_per_10k,
+    `Stations / sq mi` = mean_stations_per_sqmi,
+    `% tracts with no station` = pct_tracts_no_station,
+    `Lane mi / sq mi (all)` = mean_lanes_total_per_sqmi,
+    `Separated` = mean_lanes_separated_per_sqmi,
+    `Painted` = mean_lanes_painted_per_sqmi,
+    `Shared` = mean_lanes_shared_per_sqmi,
+    `% tracts with no lanes` = pct_tracts_no_lanes
+  ) |>
+  kable(digits = 2)
+```
+
+Income ranges: Q1 \$12,117–75,590 · Q2 \$76,226–103,750 · Q3 \$105,000–134,355 · Q4 \$134,508–167,632 · Q5 \$167,866–250,001.
+
+```{r}
+#| label: fig-quintiles
+#| fig-cap: "Stations per resident and bike-lane density, by tract income quintile"
+#| fig-width: 10
+#| fig-height: 4.5
+measure_levels <- c("Stations per 10,000 residents",
+                    "Bike-lane miles per square mile")
+
+quint |>
+  mutate(quintile = factor(income_quintile, levels = income_quintile)) |>
+  select(quintile,
+         `Stations per 10,000 residents` = mean_stations_per_10k,
+         `Bike-lane miles per square mile` = mean_lanes_total_per_sqmi) |>
+  pivot_longer(-quintile, names_to = "measure") |>
+  mutate(measure = factor(measure, levels = measure_levels)) |>
+  ggplot(aes(quintile, value, fill = measure)) +
+  geom_col(width = 0.62, show.legend = FALSE) +
+  geom_text(aes(label = round(value, 2)), vjust = -0.4, size = 3.5) +
+  facet_wrap(~ measure, scales = "free_y") +
+  scale_fill_manual(values = c("#4C72B0", "#55A868")) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(x = "Tract median household income quintile", y = NULL) +
+  theme_minimal(base_size = 12)
+```
+
+- **Q1 is last on both measures.** Q1 tracts average 4.18 stations per 10,000 residents and 2.44 lane miles per square mile.
+- **Stations peak in the middle.** Q3 has 8.97 stations per 10,000 residents. In Q1, 27.5% of tracts have no station at all.
+- **Lanes rise with income.** Lane density goes from 2.44 lane miles per square mile in Q1 to 9.21 in Q4. In Q1, 22.5% of tracts have no lane miles, compared with 2.56–5.13% in every other quintile.
+
+### Where the stations are
+
+```{r}
+#| label: fig-map
+#| fig-cap: "Capital Bikeshare stations per 10,000 residents, by census tract (scale capped at 30)"
+#| fig-width: 7
+#| fig-height: 7
+options(tigris_use_cache = TRUE)
+
+tracts_sf <- if (requireNamespace("tigris", quietly = TRUE) &&
+                 requireNamespace("sf", quietly = TRUE)) {
+  tryCatch(
+    tigris::tracts(state = "DC", year = 2020, cb = FALSE, progress_bar = FALSE),
+    error = function(e) NULL
+  )
+}
+
+if (!is.null(tracts_sf)) {
+  library(sf)
+  p_map <- tracts_sf |>
+    select(GEOID) |>
+    left_join(tracts_tbl |> select(GEOID, stations_per_10k), by = "GEOID") |>
+    ggplot(aes(fill = stations_per_10k)) +
+    geom_sf(color = "white", linewidth = 0.1) +
+    scale_fill_viridis_c(option = "mako", na.value = "grey85",
+                         limits = c(0, 30), oob = scales::squish) +
+    labs(fill = "Stations per\n10,000 residents") +
+    theme_void()
+  print(p_map)
+} else {
+  knitr::include_graphics("output/rq1_map_stations_per_10k.png")
+}
+```
+
+The color scale is capped at 30. The National Mall tract has 17 residents and 17 stations, and left uncapped it would wash out the whole map. Stations cluster downtown and in the inner northwest. Large parts of the east and the far southeast have few or none.
+
+### Holding population density constant
+
+Downtown tracts have more of everything, so the gaps above could simply reflect density. Each model regresses a supply measure on median income (in \$10,000s) and log population density (n = 197). The table reports HC3 robust p-values.
+
+| | Model 1: Stations / 10k residents | Model 2: Lane mi / sq mi (all) | Model 3: Separated lane mi / sq mi |
+|---|---|---|---|
+| Income (\$10k) | 0.095 (SE 0.100, p = 0.345) | **0.267** (SE 0.056, p < 0.001) | 0.028 (SE 0.031, p = 0.364) |
+| log(pop. density + 1) | −1.842 (SE 1.079, p = 0.089) | **3.802** (SE 0.455, p < 0.001) | **0.991** (SE 0.317, p = 0.002) |
+| Intercept | 23.372 (SE 11.108, p = 0.037) | −33.749 (SE 4.471, p < 0.001) | −7.342 (SE 3.063, p = 0.018) |
+| R² | 0.027 | 0.335 | 0.060 |
+
+- **Stations:** once density is held constant, income does not predict stations per resident. The station gap between quintiles is not a straight-line income effect. Middle-income tracts do best and Q1 does worst.
+- **All bike lanes:** income stays significant after controlling for density. Each additional \$10,000 of median income goes with about 0.27 more lane miles per square mile.
+- **Separated (protected) lanes:** density, not income, predicts where they are.
+
+## Decisions and limitations
+
+- **Two snapshots, one point in time.** Stations are from Nov 21, 2026, and lanes from Jan 1, 2026, ten months earlier. RQ1 describes the network as it stands. It cannot show change over time or explain past ridership.
+- **Active stations only (424).** Two DC stations were temporarily out of service at the snapshot (Lamont & Mt Pleasant NW, Potomac Ave & 8th St SE). Counting them (426) moves only a few cells. Q3 stations per 10k goes from 8.97 to 9.02, Q3 no-station share from 10.26% to 7.69%, and Q4 stations per 10k from 6.30 to 6.37. No conclusion changes.
+- **Quintile cut points, not equal counts.** Groups keep a dollar meaning anyone can reproduce. The cost is group sizes that are not exactly equal (40 / 39 / 39 / 39 / 40).
+- **Nine tracts have no median income.** The Census does not publish one for them, mostly near-empty tracts such as the National Mall. They stay in the 206-tract table but drop out of every income comparison.
+- **Lane mileage carries a small clip tolerance.** A strict re-clip moves citywide totals by less than 1 mile per lane type, and moves quintile means by at most 0.03.
+
+## Reproduce
+
+All RQ1 code and data are in the [`rq1-income/` folder of the GitHub repository](https://github.com/kelsey73/datascience_capitalbikeshare/tree/main/rq1-income).
+
+1. Put your Census API key in `.Renviron` as `CENSUS_API_KEY`. It is never committed.
+2. From the repository root, run `source("rq1-income/run_all.R")` (or `source("run_all.R")` from inside `rq1-income/`). It runs `R/01_load_data.R` through `R/07_save_outputs.R` in order.
+3. Run `quarto render index.qmd` inside `rq1-income/` to rebuild this page as `index.html`.
+
+*Sources: Capital Bikeshare station snapshot via DC Open Data (Nov 21, 2026); OpenStreetMap bike lanes (Jan 1, 2026); ACS 5-year estimates 2020–2024; Census TIGER 2020 tract boundaries.*
