@@ -54,3 +54,5 @@ src/*.o
 src/*.so
 src/*.dll
 .DS_Store
+# RQ2 raw downloads (re-created by rq2-cabi/R/01_download_raw_data.R)
+rq2-cabi/data/raw/
