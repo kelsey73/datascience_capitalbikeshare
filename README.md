@@ -1,12 +1,111 @@
-# RQ2: New Capital Bikeshare stations in high-density DC tracts in 2027
+# Who Does Capital Bikeshare Reach?
+
+**PPOL 6803 Data Science for Public Policy · Georgetown University · Final Project**
+Itzu Lin, Rui Dong, Wenjie Deng
+
+This repository holds the code, data and results for our two research questions about Capital Bikeshare (CaBi) in Washington, DC. Each question has its own folder with its own `run_all.R`.
+
+| | Research question | Folder | Web page |
+|---|---|---|---|
+| RQ1 | Do lower-income neighborhoods have fewer CaBi stations and fewer bike lanes nearby? | [`rq1-income/`](rq1-income/) | [RQ1 page](https://kelsey73.github.io/datascience_capitalbikeshare/rq1-income/) |
+| RQ2 | How many CaBi stations will be allocated in 2027 within high-density census tracts? | [`rq2-cabi/`](rq2-cabi/) | |
+
+Project proposal: [`proposal.html`](proposal.html)
 
 ## AI Disclosure
 
-We used AI tools to assist with coding and debug. All analysis and results were reviewed and verified by our team.
+We used AI tools to assist with coding, debugging, organizing the repository, and drafting documentation. All analysis and results were reviewed and verified by our team.
 
-All results can be reproduced by running `run_all.R`. 
+---
 
-This repository holds the code and data for the RQ2 part of our final project. Starting from public raw data, it produces every number and chart on the RQ2 slides.
+## RQ1: Station access by income
+
+**Research question.** Do lower-income neighborhoods in DC have fewer Capital Bikeshare stations and fewer bike lanes nearby?
+
+**Answer.** Yes. The lowest-income fifth of DC census tracts (Q1) comes last on both measures: **4.18 stations per 10,000 residents** and **2.44 bike-lane miles per square mile**. Station access peaks in middle-income tracts (Q3: 8.97 per 10,000). Bike-lane density rises with income up to Q4 (9.21). After holding population density constant, income still predicts total bike-lane density, but not stations per resident.
+
+Full details are in [`rq1-income/README.md`](rq1-income/README.md).
+
+### 1. Quick start
+
+```r
+# 1. Install the packages (once)
+install.packages(c("tidyverse", "sf", "tigris", "tidycensus", "knitr",
+                   "patchwork", "sandwich", "lmtest", "scales"))
+
+# 2. From the repository root, run everything
+source("rq1-income/run_all.R")
+# (or setwd("rq1-income") first and run source("run_all.R"))
+```
+
+- **What `run_all.R` does:** it runs `R/01_load_data.R` to `R/07_save_outputs.R` in order.
+- **Census API key:** needed, because `01_load_data.R` pulls ACS income and population with `tidycensus`. Set it up as in RQ2 section 3 below.
+- **Outputs:** the delivered tables and figures are in `rq1-income/output/`. Set `write_rerun_outputs <- TRUE` in `run_all.R` to also save a fresh run to `output/rerun/`.
+
+### 2. Data sources
+
+| Data | Snapshot | Where it comes from | How the repo gets it |
+|---|---|---|---|
+| CaBi station locations (877 stations system-wide) | 2026-11-21 | DC Open Data, Capital Bikeshare Locations (DCGIS), https://opendata.dc.gov/datasets/DCGIS::capital-bikeshare-locations | committed: `rq1-income/data/stations_dc_clean_2026-11-21.csv` |
+| OpenStreetMap bike lanes (3,761 segments: separated / painted / shared) | 2026-01-01 | Geofabrik DC extract, same rules as RQ2 | committed: `rq1-income/data/osm_bike_lanes_2026-01-01.geojson` |
+| ACS 5-year, tract level: median household income (B19013_001), population (B01003_001) | 2020–2024 | U.S. Census Bureau API | downloaded with `tidycensus` |
+| Census tracts, 2020 boundaries | 2020 | Census TIGER/Line | downloaded with `tigris::tracts("DC", year = 2020)` |
+
+### 3. Folder layout
+
+```
+rq1-income/
+├── README.md
+├── run_all.R                    runs the scripts in order
+├── index.qmd                    source of the RQ1 web page
+├── R/
+│   ├── 01_load_data.R           stations, tracts, ACS, bike lanes
+│   ├── 02_stations_by_tract.R   stations per tract, per 10,000 residents and per sq mi
+│   ├── 03_lanes_by_tract.R      lanes clipped to tracts, lane miles per sq mi
+│   ├── 04_income_quintiles.R    comparison by income quintile
+│   ├── 05_models.R              three OLS models, plain and HC3
+│   ├── 06_figures.R             map and bar charts
+│   └── 07_save_outputs.R        optional rerun outputs
+├── data/                        station snapshot, bike lanes, ACS reference copy
+├── output/                      tract table, quintile summary, regressions, figures
+└── slides/rq1_slides.pptx
+```
+
+### 4. Key results
+
+**Supply by income quintile** (197 tracts with a published median income):
+
+| Income quintile | Tracts | Stations / 10k residents | % tracts with no station | Lane mi / sq mi | % tracts with no lanes |
+|---|---|---|---|---|---|
+| Q1 (lowest) | 40 | **4.18** | **27.5** | **2.44** | **22.5** |
+| Q2 | 39 | 7.37 | 17.95 | 5.20 | 2.56 |
+| Q3 | 39 | 8.97 | 10.26 | 7.72 | 5.13 |
+| Q4 | 39 | 6.30 | 15.38 | 9.21 | 5.13 |
+| Q5 (highest) | 40 | 7.00 | 10.00 | 6.72 | 5.00 |
+
+**Holding population density constant** (OLS, n = 197, HC3 p-values):
+
+| Outcome | Income ($10k) | log(pop. density + 1) | R² |
+|---|---|---|---|
+| Stations per 10k residents | 0.095 (p = 0.345) | −1.842 (p = 0.089) | 0.027 |
+| Lane miles per sq mi, all lanes | **0.267 (p < 0.001)** | **3.802 (p < 0.001)** | 0.335 |
+| Lane miles per sq mi, separated lanes | 0.028 (p = 0.364) | **0.991 (p = 0.002)** | 0.060 |
+
+### 5. Method notes and limitations
+
+- **Unit.** One row is one 2020 census tract in DC (206 tracts). Nine tracts have no published median income, so income analyses use 197.
+- **Stations are counted by location, not by the operator's region label.** 424 active stations fall inside DC tracts; the "Washington, DC" label covers only 402.
+- **Active stations only.** Two DC stations were temporarily out of service on the snapshot day. Counting them (426) changes a few Q3/Q4 cells slightly and no conclusion.
+- **Quintiles** are cut at the income quintile points (group sizes 40/39/39/39/40).
+- **Lane fragments under 1 m** left by clipping along tract boundaries are dropped.
+- **Snapshots.** Stations are from Nov 2026 and lanes from Jan 2026. RQ1 describes the network as it stands. It cannot show change over time.
+- **Correlation, not causation.** The results describe where supply is, not why.
+
+---
+
+## RQ2: New Capital Bikeshare stations in high-density DC tracts in 2027
+
+The `rq2-cabi/` folder holds the code and data for the RQ2 part of our final project. Starting from public raw data, it produces every number and chart on the RQ2 slides. All RQ2 results can be reproduced by running `rq2-cabi/run_all.R`.
 
 **Research question.** How many Capital Bikeshare (CaBi) stations will be allocated in 2027 within census tracts that are currently identified as having high station density?
 
@@ -14,7 +113,7 @@ This repository holds the code and data for the RQ2 part of our final project. S
 
 ---
 
-## 1. Quick start
+### 1. Quick start
 
 All RQ2 code and data are in the `rq2-cabi/` folder of the repository. Run everything from inside that folder.
 
@@ -41,7 +140,7 @@ Tested with R 4.6.1 on macOS. `session_info.txt` lists the exact package version
 
 ---
 
-## 2. Data sources
+### 2. Data sources
 
 | Data | Years | Where it comes from | How the repo gets it |
 |---|---|---|---|
@@ -68,7 +167,7 @@ Tested with R 4.6.1 on macOS. `session_info.txt` lists the exact package version
 
 ---
 
-## 3. Optional: rebuilding the committed inputs
+### 3. Optional: rebuilding the committed inputs
 
 The repository commits four small derived inputs so that it runs without a key or extra downloads. Each can be rebuilt from public raw data.
 
@@ -96,11 +195,11 @@ We checked that the rebuilt file is byte-for-byte identical to the committed one
 
 ---
 
-## 4. Repository layout and scripts
+### 4. Repository layout and scripts
 
 ```
 rq2-cabi/
-├── README.md                    this file
+├── (README: see the RQ2 section of the root README.md)
 ├── run_all.R                    runs the scripts in order
 ├── R/
 │   ├── 01_download_raw_data.R          Part 1 (slide 3)
@@ -136,7 +235,7 @@ Each script starts with a short header (two or three lines) that says what it do
 
 ---
 
-## 5. Who did what
+### 5. Who did what
 
 | Part | Owner | Slide | Scripts | README sections it backs |
 |---|---|---|---|---|
@@ -145,7 +244,7 @@ Each script starts with a short header (two or three lines) that says what it do
 
 Part 2 reads what Part 1 writes to `data/processed/` (`rq2_tract_year_panel.csv`, `rq2_tract_baseline_2026.csv`, `rq2_station_history.csv`). Part 1 must run first; `run_all.R` runs both parts in order.
 
-## 6. Outputs and the slides
+### 6. Outputs and the slides
 
 | Slide | Content | File |
 |---|---|---|
@@ -174,7 +273,7 @@ Part 2 reads what Part 1 writes to `data/processed/` (`rq2_tract_year_panel.csv`
 
 ---
 
-## 7. Key results
+### 7. Key results
 
 **What happened, 2020–2026** (202 tracts, groups set on Jan 1 of each year, relocations removed):
 
@@ -215,7 +314,7 @@ Random forest importance agrees that protected lanes and distance to the nearest
 
 ---
 
-## 8. Method notes
+### 8. Method notes
 
 - **Unit and outcome.** One row is one census tract in one year. The outcome `new_alloc` is the number of stations that first appear in the trip data that year, minus likely relocations. A relocation is a new id within 150 m and 6 months of a station that closed.
 - **High density.** Stations per km² of land. Q1–Q4 are quartiles among tracts that have at least one station; tracts with no station form group "0". Four tracts are excluded: the National Mall and three tracts with fewer than 100 households.
@@ -228,7 +327,7 @@ Random forest importance agrees that protected lanes and distance to the nearest
 
 ---
 
-## 9. Limitations
+### 9. Limitations
 
 - **Small numbers.** Each group gets about 0–9 new stations a year, so rankings flip easily, and five CV years is a short record.
 - **Mostly zeros.** No single tract is easy to predict, and all three models over-predicted the DC total in 2025–2026 (about 35 vs 27).
