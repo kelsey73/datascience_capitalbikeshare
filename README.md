@@ -12,9 +12,11 @@ This repository holds the code, data and results for our two research questions 
 
 Project proposal: [`proposal.html`](proposal.html)
 
+Our pages link: https://kelsey73.github.io/datascience_capitalbikeshare/
+
 ## AI Disclosure
 
-We used AI tools to assist with coding, debugging, organizing the repository, and drafting documentation. All analysis and results were reviewed and verified by our team.
+We used AI tools to assist with coding, debugging, organizing the repository. All analysis and results were reviewed and verified by our team.
 
 ---
 
@@ -135,8 +137,6 @@ From a terminal, go into the folder first: `cd rq2-cabi`, then `Rscript run_all.
 - **First run:** downloads about 500 MB of CaBi trip files into `data/raw/` and takes about 10–15 minutes. Later runs skip any file that is already on disk.
 - **Census API key:** not needed to run the code. Both ACS files are already in `data/input/acs/`. You only need a key if you delete those files and want to download them again; see section 3.
 - Every script uses paths relative to the `rq2-cabi` folder, so you can also run any single script once the scripts before it have run, for example `source("R/08_model_forecast.R")`.
-
-Tested with R 4.6.1 on macOS. `session_info.txt` lists the exact package versions from the last full run (it is written by `run_all.R`).
 
 ---
 
@@ -310,7 +310,7 @@ High-density (Q4) tracts got 25 of 118 new stations, about 1 in 5. That is rough
 - stations at the start of the year (+)
 - residents per km² (−)
 
-Random forest importance agrees that protected lanes and distance to the nearest station matter.
+Random forest ranks job density as most important, followed by separated lanes and distance to the nearest station. Importance does not show direction.
 
 ---
 
