@@ -1,0 +1,6 @@
+"group","facility","n_ways","miles"
+"separated","protected_lane",1917,93.6
+"painted","conventional_lane",983,74.7
+"shared","shared_lane",521,43.7
+"separated","offstreet_trail",293,35
+"painted","buffered_lane",29,2
